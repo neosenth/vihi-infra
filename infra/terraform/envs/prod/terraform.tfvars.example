@@ -1,0 +1,95 @@
+cloudflare_api_token = "cf_replace_me"
+aws_region           = "ap-south-1"
+
+project_name = "vihi"
+environment  = "prod"
+
+cluster_name   = "vihi-k8s-prod"
+gcp_project_id = "vihi-prod"
+gcp_region     = "asia-south1"
+
+gke_zones       = ["asia-south1-a", "asia-south1-b"]
+gke_network_name = "vihi-gke-prod-net"
+gke_subnet_name  = "vihi-gke-prod-subnet"
+gke_subnet_cidr  = "10.50.0.0/20"
+gke_pods_cidr    = "10.52.0.0/14"
+gke_services_cidr = "10.56.0.0/20"
+gke_master_ipv4_cidr_block = "172.16.0.0/28"
+
+# Optional: add trusted operator/VPN/CI egress CIDRs to restrict the public GKE
+# control-plane endpoint. Leave empty when operator IPs are dynamic.
+gke_master_authorized_cidr_blocks = []
+
+node_pool_name           = "workers"
+gke_node_machine_type    = "e2-standard-2"
+gke_node_disk_type       = "pd-balanced"
+gke_node_disk_size_gb    = 50
+gke_node_count           = 1
+gke_node_min_count       = 3
+gke_node_max_count       = 8
+gke_deletion_protection  = true
+gke_release_channel      = "REGULAR"
+gke_maintenance_start_time = "2026-01-01T18:30:00Z"
+gke_maintenance_end_time   = "2026-01-01T22:30:00Z"
+gke_maintenance_recurrence = "FREQ=DAILY"
+
+# Set to true when ready to provision the cross-cloud video pipeline.
+enable_video_pipeline = true
+
+# --- minimal AWS video resources ---
+aws_video_staging_bucket_name          = "vihi-video-staging-prod"
+aws_mediaconvert_queue_name            = "vihi-video-prod-queue"
+aws_mediaconvert_queue_concurrent_jobs = 200
+aws_mediaconvert_job_template_name     = "vihi-video-orchestrator-prod-template"
+aws_video_lambda_name                  = "vihi-video-orchestrator-prod"
+aws_video_lambda_artifact_bucket       = "replace-with-prod-artifact-bucket"
+aws_video_lambda_artifact_key          = "video-orchestrator/prod/orchestrator.zip"
+# Optional overrides for Terraform-managed build/upload.
+aws_video_lambda_source_dir        = "../../../lambda/vihi-video-orchestrator-lambda"
+aws_video_lambda_build_command     = "make zip"
+aws_video_lambda_artifact_filename = "orchestrator.zip"
+aws_video_lambda_source_glob       = "**/*"
+aws_video_lambda_environment = {
+  R2_ENDPOINT          = "https://replace-with-r2-endpoint"
+  R2_REGION            = "auto"
+  R2_ACCESS_KEY_ID     = "replace-with-r2-access-key-id"
+  R2_SECRET_ACCESS_KEY = "replace-with-r2-secret-access-key"
+  R2_INPUT_BUCKET      = "vihi-video-input-prod"
+  R2_FINAL_BUCKET      = "vihi-media-prod"
+  GATEWAY_BASE_URL     = "https://api.vihi.neosenth.com"
+  SERVICE_JWT_SECRET   = "replace-with-shared-service-jwt-secret"
+  SERVICE_JWT_ISSUER   = "vihi-video-orchestrator"
+  SERVICE_JWT_AUDIENCE = "vihi-gateway"
+}
+
+# --- minimal Cloudflare video/resources ---
+cloudflare_account_id                           = "replace-with-account-id"
+cloudflare_r2_input_bucket_name                 = "vihi-video-input-prod"
+cloudflare_r2_final_bucket_name                 = "vihi-media-prod"
+cloudflare_r2_postgres_backup_bucket_name       = "vihi-postgres-backup-prod"
+cloudflare_r2_verification_artifacts_bucket_name = "vihi-verification-artifacts-prod"
+cloudflare_queue_name                           = "vihi-video-r2-events-prod"
+cloudflare_queue_dlq_name                       = "vihi-video-r2-events-dlq-prod"
+cloudflare_worker_script_name                   = "vihi-video-r2-forwarder-prod"
+cloudflare_media_worker_script_name             = "vihi-media-worker-prod"
+cloudflare_media_worker_route_pattern           = "media.vihi.neosenth.com/*"
+cloudflare_media_worker_allowed_origins         = "https://neosenth.com,https://*.neosenth.com"
+cloudflare_media_cdn_auth_secret                = "replace-with-media-cdn-auth-secret"
+cloudflare_zone_id                              = "replace-with-zone-id"
+
+# --- Google Cloud localization resources ---
+enable_localization_gcp = true
+
+gcp_localization_speech_staging_bucket_name       = "vihi-prod-localization-speech-staging"
+gcp_localization_glossary_bucket_name             = "vihi-prod-localization-glossary"
+gcp_localization_create_transcript_output_bucket  = false
+gcp_localization_transcript_output_bucket_name    = "vihi-prod-localization-transcripts"
+
+# Short-term bootstrap for Kubernetes runtimes outside GCP.
+# Keep these false unless you explicitly want Terraform to mint service account keys.
+gcp_localization_create_runtime_service_account_keys           = false
+gcp_localization_store_service_account_keys_in_runtime_secrets = false
+
+gcp_localization_labels = {
+  team = "backend"
+}

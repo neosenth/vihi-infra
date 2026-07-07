@@ -1,0 +1,197 @@
+{
+  "TimecodeConfig": {
+    "Source": "ZEROBASED"
+  },
+  "Inputs": [
+    {
+      "AudioSelectors": {
+        "Audio Selector 1": {
+          "DefaultSelection": "DEFAULT"
+        }
+      },
+      "VideoSelector": {
+        "Rotate": "AUTO"
+      }
+    }
+  ],
+  "OutputGroups": [
+    {
+      "Name": "HLS Group",
+      "OutputGroupSettings": {
+        "Type": "HLS_GROUP_SETTINGS",
+        "HlsGroupSettings": {
+          "Destination": "s3://placeholder-destination/hls/master",
+          "SegmentLength": 4,
+          "MinSegmentLength": 0
+        }
+      },
+      "Outputs": [
+        {
+          "NameModifier": "_1080p",
+          "ContainerSettings": {
+            "Container": "M3U8"
+          },
+          "VideoDescription": {
+            "Width": 1080,
+            "Height": 1920,
+            "CodecSettings": {
+              "Codec": "H_264",
+              "H264Settings": {
+                "MaxBitrate": 5500000,
+                "FramerateControl": "INITIALIZE_FROM_SOURCE",
+                "RateControlMode": "QVBR",
+                "QvbrSettings": {
+                  "QvbrQualityLevel": 7
+                },
+                "SceneChangeDetect": "TRANSITION_DETECTION"
+              }
+            }
+          },
+          "AudioDescriptions": [
+            {
+              "CodecSettings": {
+                "Codec": "AAC",
+                "AacSettings": {
+                  "Bitrate": 96000,
+                  "CodingMode": "CODING_MODE_2_0",
+                  "SampleRate": 48000
+                }
+              }
+            }
+          ]
+        },
+        {
+          "NameModifier": "_720p",
+          "ContainerSettings": {
+            "Container": "M3U8"
+          },
+          "VideoDescription": {
+            "Width": 720,
+            "Height": 1280,
+            "CodecSettings": {
+              "Codec": "H_264",
+              "H264Settings": {
+                "MaxBitrate": 3000000,
+                "FramerateControl": "INITIALIZE_FROM_SOURCE",
+                "RateControlMode": "QVBR",
+                "QvbrSettings": {
+                  "QvbrQualityLevel": 7
+                },
+                "SceneChangeDetect": "TRANSITION_DETECTION"
+              }
+            }
+          },
+          "AudioDescriptions": [
+            {
+              "CodecSettings": {
+                "Codec": "AAC",
+                "AacSettings": {
+                  "Bitrate": 96000,
+                  "CodingMode": "CODING_MODE_2_0",
+                  "SampleRate": 48000
+                }
+              }
+            }
+          ]
+        },
+        {
+          "NameModifier": "_480p",
+          "ContainerSettings": {
+            "Container": "M3U8"
+          },
+          "VideoDescription": {
+            "Width": 480,
+            "Height": 854,
+            "CodecSettings": {
+              "Codec": "H_264",
+              "H264Settings": {
+                "MaxBitrate": 1600000,
+                "FramerateControl": "INITIALIZE_FROM_SOURCE",
+                "RateControlMode": "QVBR",
+                "QvbrSettings": {
+                  "QvbrQualityLevel": 7
+                },
+                "SceneChangeDetect": "TRANSITION_DETECTION"
+              }
+            }
+          },
+          "AudioDescriptions": [
+            {
+              "CodecSettings": {
+                "Codec": "AAC",
+                "AacSettings": {
+                  "Bitrate": 80000,
+                  "CodingMode": "CODING_MODE_2_0",
+                  "SampleRate": 48000
+                }
+              }
+            }
+          ]
+        },
+        {
+          "NameModifier": "_360p",
+          "ContainerSettings": {
+            "Container": "M3U8"
+          },
+          "VideoDescription": {
+            "Width": 360,
+            "Height": 640,
+            "CodecSettings": {
+              "Codec": "H_264",
+              "H264Settings": {
+                "MaxBitrate": 900000,
+                "FramerateControl": "INITIALIZE_FROM_SOURCE",
+                "RateControlMode": "QVBR",
+                "QvbrSettings": {
+                  "QvbrQualityLevel": 7
+                },
+                "SceneChangeDetect": "TRANSITION_DETECTION"
+              }
+            }
+          },
+          "AudioDescriptions": [
+            {
+              "CodecSettings": {
+                "Codec": "AAC",
+                "AacSettings": {
+                  "Bitrate": 64000,
+                  "CodingMode": "CODING_MODE_2_0",
+                  "SampleRate": 48000
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Speech Audio File Group",
+      "OutputGroupSettings": {
+        "Type": "FILE_GROUP_SETTINGS",
+        "FileGroupSettings": {
+          "Destination": "s3://placeholder-destination/audio/speech"
+        }
+      },
+      "Outputs": [
+        {
+          "Extension": "flac",
+          "ContainerSettings": {
+            "Container": "RAW"
+          },
+          "AudioDescriptions": [
+            {
+              "CodecSettings": {
+                "Codec": "FLAC",
+                "FlacSettings": {
+                  "BitDepth": 16,
+                  "Channels": 1,
+                  "SampleRate": 22050
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

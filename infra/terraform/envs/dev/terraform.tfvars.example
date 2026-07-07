@@ -1,0 +1,90 @@
+hcloud_token         = "hcloud_replace_me"
+cloudflare_api_token = "cf_replace_me"
+aws_region           = "ap-south-1"
+
+project_name = "vihi"
+environment  = "dev"
+
+cluster_name                     = "vihi-k8s-dev"
+hcloud_location                  = "nbg1"
+hcloud_control_plane_server_type = "cpx32"
+hcloud_worker_server_type        = "cpx32"
+hcloud_control_plane_count       = 1
+hcloud_worker_count              = 2
+hcloud_image                     = "ubuntu-24.04"
+hcloud_network_cidr              = "10.40.0.0/16"
+hcloud_subnet_cidr               = "10.40.1.0/24"
+hcloud_control_plane_private_ip  = "10.40.1.10"
+hcloud_worker_private_ip_start   = 20
+hcloud_ssh_public_key            = ""
+hcloud_ssh_public_key_file       = "hcloud-ssh-key.pub"
+hcloud_ssh_private_key           = ""
+hcloud_ssh_private_key_file      = "hcloud-ssh-key"
+hcloud_k3s_cluster_token         = "replace-with-strong-k3s-token"
+# Optional pin (empty means installer default latest stable)
+hcloud_k3s_version                = ""
+hcloud_hetzner_ccm_version        = "v1.30.1"
+hcloud_hetzner_csi_version        = "v2.20.0"
+hcloud_restrict_outbound_traffic  = false
+
+# Set to true when ready to provision the cross-cloud video pipeline.
+enable_video_pipeline = true
+
+# --- minimal AWS video resources ---
+aws_video_staging_bucket_name         = "vihi-video-staging-dev"
+aws_mediaconvert_queue_name           = "vihi-video-dev-queue"
+aws_mediaconvert_queue_concurrent_jobs = 200
+aws_mediaconvert_job_template_name    = "vihi-video-orchestrator-dev-template"
+aws_video_lambda_name                 = "vihi-video-orchestrator-dev"
+aws_video_lambda_artifact_bucket      = "replace-with-dev-artifact-bucket"
+aws_video_lambda_artifact_key         = "video-orchestrator/dev/orchestrator.zip"
+# Optional overrides for Terraform-managed build/upload.
+aws_video_lambda_source_dir       = "../../../lambda/vihi-video-orchestrator-lambda"
+aws_video_lambda_build_command    = "make zip"
+aws_video_lambda_artifact_filename = "orchestrator.zip"
+aws_video_lambda_source_glob      = "**/*"
+aws_video_lambda_environment = {
+  R2_ENDPOINT               = "https://replace-with-r2-endpoint"
+  R2_REGION                 = "auto"
+  R2_ACCESS_KEY_ID          = "replace-with-r2-access-key-id"
+  R2_SECRET_ACCESS_KEY      = "replace-with-r2-secret-access-key"
+  R2_INPUT_BUCKET           = "vihi-video-input-dev"
+  R2_FINAL_BUCKET           = "vihi-media-dev"
+  GATEWAY_BASE_URL          = "https://api.dev.vihi.neosenth.com"
+  SERVICE_JWT_SECRET        = "replace-with-shared-service-jwt-secret"
+  SERVICE_JWT_ISSUER        = "vihi-video-orchestrator"
+  SERVICE_JWT_AUDIENCE      = "vihi-gateway"
+}
+
+# --- minimal Cloudflare video resources ---
+cloudflare_account_id                   = "replace-with-account-id"
+cloudflare_r2_input_bucket_name         = "vihi-video-input-dev"
+cloudflare_r2_final_bucket_name         = "vihi-media-dev"
+cloudflare_r2_verification_artifacts_bucket_name = "vihi-verification-artifacts-dev"
+cloudflare_queue_name                   = "vihi-video-r2-events-dev"
+cloudflare_queue_dlq_name               = "vihi-video-r2-events-dlq-dev"
+cloudflare_worker_script_name           = "vihi-video-r2-forwarder-dev"
+cloudflare_media_worker_script_name     = "vihi-media-worker-dev"
+cloudflare_media_worker_route_pattern   = "media.dev.vihi.neosenth.com/*"
+cloudflare_media_worker_allowed_origins = "https://neosenth.com,https://*.neosenth.com"
+cloudflare_media_cdn_auth_secret        = "replace-with-media-cdn-auth-secret"
+cloudflare_zone_id                      = "replace-with-zone-id"
+
+# --- Google Cloud localization resources ---
+enable_localization_gcp = true
+gcp_project_id          = "vihi-dev"
+gcp_region              = "asia-south1"
+
+gcp_localization_speech_staging_bucket_name = "vihi-dev-localization-speech-staging"
+gcp_localization_glossary_bucket_name       = "vihi-dev-localization-glossary"
+gcp_localization_create_transcript_output_bucket = false
+gcp_localization_transcript_output_bucket_name   = "vihi-dev-localization-transcripts"
+
+# Short-term bootstrap for Kubernetes runtimes outside GCP.
+# Keep these false unless you explicitly want Terraform to mint service account keys.
+gcp_localization_create_runtime_service_account_keys           = false
+gcp_localization_store_service_account_keys_in_runtime_secrets = false
+
+gcp_localization_labels = {
+  team = "backend"
+}

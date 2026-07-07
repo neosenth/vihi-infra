@@ -1,0 +1,38 @@
+# ---- Terraform: providers, state, plans (NEVER commit) ----
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+
+# ---- Terraform variables & overrides (may contain secrets) ----
+*.tfvars
+*.tfvars.json
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# ---- Secrets / credentials / kube configs ----
+kubeconfig*.yaml
+*.pem
+*.key
+hcloud-ssh-key
+.env
+.env.*
+
+# ---- SOPS / decrypt temp artifacts ----
+*.dec.yaml
+*.decrypted.yaml
+.tmp/
+
+# ---- Build artifacts (rebuildable) ----
+bootstrap
+!bootstrap/
+orchestrator.zip
+
+# ---- OS / editor ----
+.DS_Store
+.idea/
+.vscode/

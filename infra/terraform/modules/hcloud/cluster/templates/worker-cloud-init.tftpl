@@ -1,0 +1,16 @@
+#cloud-config
+package_update: true
+package_upgrade: true
+runcmd:
+  - apt-get install -y curl jq netcat-openbsd
+  - |
+    set -euo pipefail
+    ${install_version_export}
+    # Wait until control-plane API is reachable to reduce first-boot join flakiness.
+    for i in $(seq 1 60); do
+      if nc -z -w2 ${control_plane_private_ip} 6443; then
+        break
+      fi
+      sleep 5
+    done
+    curl -sfL https://get.k3s.io | K3S_URL="https://${control_plane_private_ip}:6443" K3S_TOKEN="${k3s_cluster_token}" sh -

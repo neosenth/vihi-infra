@@ -1,0 +1,30 @@
+export default {
+  async queue(batch, env, ctx) {
+    for (const message of batch.messages) {
+      const payload = {
+        event_id: message.id,
+        payload: message.body,
+      };
+
+      try {
+        const response = await fetch("${lambda_url}", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": "Bearer ${bearer_token}",
+          },
+          body: JSON.stringify(payload),
+        });
+
+        if (!response.ok) {
+          throw new Error("Lambda invoke failed with status " + response.status);
+        }
+
+        message.ack();
+      } catch (error) {
+        // Retry by negative-acknowledging; queue retry/DLQ policy handles final disposition.
+        message.retry();
+      }
+    }
+  },
+};

@@ -1,0 +1,9 @@
+#cloud-config
+package_update: true
+package_upgrade: true
+runcmd:
+  - apt-get install -y curl jq
+  - |
+    set -euo pipefail
+    ${install_version_export}
+    curl -sfL https://get.k3s.io | K3S_TOKEN="${k3s_cluster_token}" INSTALL_K3S_EXEC="server --write-kubeconfig-mode 644 --disable traefik" sh -

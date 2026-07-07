@@ -1,0 +1,279 @@
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    const method = request.method.toUpperCase();
+
+    // 0. Allowlist methods early
+    if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
+      const headers = new Headers({ Allow: 'GET, HEAD, OPTIONS' });
+      applyCorsHeaders(headers, request, env);
+      return new Response('Method Not Allowed', { status: 405, headers });
+    }
+
+    // 1. Handle CORS preflight
+    if (method === 'OPTIONS') {
+      return handleOptions(request, env);
+    }
+
+    // 2. Extract Token (Query Param > Cookie)
+    let token = url.searchParams.get('token');
+    if (!token) {
+      const cookieHeader = request.headers.get('Cookie');
+      if (cookieHeader) {
+        const cookies = parseCookies(cookieHeader);
+        token = cookies['vihi_media_token'];
+      }
+    }
+
+    // 3. Verify Token
+    if (!token) {
+      return new Response('Unauthorized: Missing token', { status: 401 });
+    }
+
+    if (!env.MEDIA_CDN_AUTH_SECRET) {
+      return new Response('Server Error: Missing secret configuration', { status: 500 });
+    }
+
+    try {
+      const verified = await verifyHs256Jwt(token, env.MEDIA_CDN_AUTH_SECRET);
+      if (!verified) {
+        return new Response('Forbidden: Invalid token', { status: 403 });
+      }
+    } catch {
+      return new Response('Forbidden: Invalid token', { status: 403 });
+    }
+
+    // 4. Fetch from R2
+    const key = url.pathname.slice(1); // Remove leading slash
+
+    // Reject empty or suspicious keys before hitting storage.
+    if (!isValidObjectKey(key)) {
+      return new Response('Bad Request', { status: 400 });
+    }
+
+    const object = await env.MEDIA_BUCKET.get(key);
+
+    if (object === null) {
+      return new Response('Not Found', { status: 404 });
+    }
+
+    // 5. Return Response with appropriate headers
+    const headers = new Headers();
+    object.writeHttpMetadata(headers);
+    headers.set('etag', object.httpEtag);
+    headers.set('X-Content-Type-Options', 'nosniff');
+
+    // Add CORS headers
+    applyCorsHeaders(headers, request, env);
+
+    // Prevent browsers from executing non-media as active content.
+    const ct = (headers.get('Content-Type') || '').toLowerCase();
+    const isInlineMedia = ct.startsWith('image/') || ct.startsWith('video/');
+    if (!isInlineMedia) {
+      headers.set('Content-Disposition', 'attachment');
+    }
+
+    // Cache Control (can be adjusted based on file type)
+    if (key.endsWith('.m3u8') || key.endsWith('.mpd')) {
+      headers.set('Cache-Control', 'public, max-age=5'); // Short cache for manifests
+    } else {
+      headers.set('Cache-Control', 'public, max-age=31536000, immutable'); // Long cache for segments/media
+    }
+
+    return new Response(object.body, {
+      headers,
+    });
+  },
+};
+
+function handleOptions(request, env) {
+  const requestOrigin = request.headers.get('Origin');
+  const allowOrigin = resolveAllowedOrigin(requestOrigin, env.ALLOWED_ORIGINS || '*');
+
+  // Explicitly deny preflight from untrusted origins when an Origin is present.
+  if (requestOrigin && !allowOrigin) {
+    return new Response('Forbidden', { status: 403 });
+  }
+
+  const headers = new Headers();
+  headers.set('Access-Control-Max-Age', '86400');
+  applyCorsHeaders(headers, request, env, allowOrigin);
+  return new Response(null, { headers });
+}
+
+function parseCookies(cookieHeader) {
+  const list = {};
+  cookieHeader.split(';').forEach(function (cookie) {
+    const parts = cookie.split('=');
+    list[parts.shift().trim()] = decodeURI(parts.join('='));
+  });
+  return list;
+}
+
+function isValidObjectKey(key) {
+  if (!key || key === '/' || key.includes('\\')) {
+    return false;
+  }
+
+  try {
+    const decoded = decodeURIComponent(key);
+    if (!decoded || decoded.includes('..') || decoded.includes('\\') || decoded.includes('\0')) {
+      return false;
+    }
+  } catch {
+    return false;
+  }
+
+  return true;
+}
+
+function applyCorsHeaders(headers, request, env, preResolvedOrigin) {
+  const requestOrigin = request.headers.get('Origin');
+  const allowOrigin = preResolvedOrigin ?? resolveAllowedOrigin(requestOrigin, env.ALLOWED_ORIGINS || '*');
+
+  headers.set('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+  headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, Cookie');
+
+  if (allowOrigin) {
+    headers.set('Access-Control-Allow-Origin', allowOrigin);
+    if (allowOrigin !== '*') {
+      headers.set('Access-Control-Allow-Credentials', 'true');
+      headers.append('Vary', 'Origin');
+    }
+  }
+}
+
+function resolveAllowedOrigin(requestOrigin, allowedOrigins) {
+  const config = (allowedOrigins || '').trim();
+
+  if (!config) {
+    return null;
+  }
+
+  if (config === '*') {
+    return '*';
+  }
+
+  if (!requestOrigin) {
+    return null;
+  }
+
+  let parsedOrigin;
+  try {
+    parsedOrigin = new URL(requestOrigin);
+  } catch {
+    return null;
+  }
+
+  const requestProtocol = parsedOrigin.protocol;
+  const requestHost = parsedOrigin.hostname.toLowerCase();
+
+  for (const rawEntry of config.split(',')) {
+    const entry = rawEntry.trim();
+    if (!entry) {
+      continue;
+    }
+
+    if (entry === requestOrigin) {
+      return requestOrigin;
+    }
+
+    const wildcardMarker = '://*.';
+    if (!entry.includes(wildcardMarker)) {
+      continue;
+    }
+
+    const [scheme, domain] = entry.split(wildcardMarker);
+    if (!scheme || !domain) {
+      continue;
+    }
+
+    if (requestProtocol !== `$${scheme}:`) {
+      continue;
+    }
+
+    const normalizedDomain = domain.toLowerCase();
+    if (requestHost.endsWith(`.$${normalizedDomain}`)) {
+      return requestOrigin;
+    }
+  }
+
+  return null;
+}
+
+async function verifyHs256Jwt(token, secret) {
+  const parts = token.split('.');
+  if (parts.length !== 3) {
+    return false;
+  }
+
+  const headerSegment = parts[0];
+  const payloadSegment = parts[1];
+  const signatureSegment = parts[2];
+
+  const headerBytes = base64UrlToBytes(headerSegment);
+  const payloadBytes = base64UrlToBytes(payloadSegment);
+  const signatureBytes = base64UrlToBytes(signatureSegment);
+
+  if (!headerBytes || !payloadBytes || !signatureBytes) {
+    return false;
+  }
+
+  let header;
+  let payload;
+  try {
+    header = JSON.parse(new TextDecoder().decode(headerBytes));
+    payload = JSON.parse(new TextDecoder().decode(payloadBytes));
+  } catch {
+    return false;
+  }
+
+  if (!header || header.alg !== 'HS256') {
+    return false;
+  }
+
+  const now = Math.floor(Date.now() / 1000);
+  if (typeof payload.exp === 'number' && payload.exp < now) {
+    return false;
+  }
+  if (typeof payload.nbf === 'number' && payload.nbf > now) {
+    return false;
+  }
+
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['verify']
+  );
+
+  const signingInput = headerSegment + '.' + payloadSegment;
+  return crypto.subtle.verify(
+    'HMAC',
+    key,
+    signatureBytes,
+    new TextEncoder().encode(signingInput)
+  );
+}
+
+function base64UrlToBytes(input) {
+  if (!input) {
+    return null;
+  }
+
+  const normalized = input.replace(/-/g, '+').replace(/_/g, '/');
+  const paddingLength = (4 - (normalized.length % 4)) % 4;
+  const padded = normalized + '='.repeat(paddingLength);
+
+  try {
+    const binary = atob(padded);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
+  } catch {
+    return null;
+  }
+}
