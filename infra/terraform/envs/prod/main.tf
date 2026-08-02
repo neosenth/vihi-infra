@@ -97,6 +97,17 @@ resource "google_project_iam_member" "cloud_build" {
   member  = "serviceAccount:${var.cloud_build_service_account}"
 }
 
+# Deploying a Cloud Run service means setting the identity it runs as, which
+# requires actAs on that service account. Without this the deploy step fails
+# with a permission error that names the runtime SA, not Cloud Build.
+resource "google_service_account_iam_member" "cloud_build_acts_as_runtime" {
+  count = local.serverless_enabled && var.cloud_build_service_account != "" ? 1 : 0
+
+  service_account_id = module.gcp_cloud_run_app[0].runtime_service_account_name
+  role               = "roles/iam.serviceAccountUser"
+  member             = "serviceAccount:${var.cloud_build_service_account}"
+}
+
 ########################################
 # Serverless platform: image registry
 ########################################

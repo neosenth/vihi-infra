@@ -768,6 +768,11 @@ variable "cloud_build_roles" {
     "roles/storage.objectViewer",
     "roles/logging.logWriter",
     "roles/artifactregistry.writer",
+    # Cloud Build does not just build: it also runs the migrate job, deploys the
+    # service and smokes it, so that CI does not sit blocking on a remote build
+    # it is only watching. run.developer covers `run jobs update/execute` and
+    # `run deploy`.
+    "roles/run.developer",
   ]
 }
 
