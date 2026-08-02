@@ -93,3 +93,150 @@ gcp_localization_store_service_account_keys_in_runtime_secrets = false
 gcp_localization_labels = {
   team = "backend"
 }
+
+################################################################################
+# Serverless platform -- SERVERLESS_MIGRATION_PLAN.md Phase 3
+# PLACEHOLDERS ONLY. Real values live in the gitignored terraform.tfvars.
+################################################################################
+
+enable_serverless_platform = true
+
+gcp_project_number    = "000000000000"   # vihi-prod project NUMBER, not the ID
+gcp_serverless_region = "asia-southeast1"
+
+# --- Artifact Registry (repo already exists -> import, do not recreate) ---
+gcp_artifact_registry_repository_id = "vihi"
+
+# --- Cloud Run: the packed vihi-app container ---
+cloud_run_service_name  = "vihi-app"
+# Must exist before the first apply; afterwards CI owns the tag (ignore_changes).
+cloud_run_image         = "asia-southeast1-docker.pkg.dev/vihi-prod/vihi/vihi-app:bootstrap"
+cloud_run_container_port          = 8080
+cloud_run_cpu                     = "2"
+cloud_run_memory                  = "2Gi"
+cloud_run_min_instances           = 0     # NEVER raise: min>0 == always-on bill
+cloud_run_max_instances           = 1     # NEVER raise while nats/valkey are in-container
+cloud_run_concurrency             = 200
+cloud_run_request_timeout_seconds = 3600
+cloud_run_startup_cpu_boost       = true
+cloud_run_health_check_path       = "/healthz"
+
+cloud_run_enable_migrate_job    = true
+cloud_run_migrate_job_name      = "vihi-migrate"
+cloud_run_enable_tick_scheduler = true
+cloud_run_tick_url              = "https://api.vihi.now/internal/tick"
+cloud_run_tick_schedule         = "*/10 * * * *"
+
+# Secret CONTAINERS Terraform owns; values are written out-of-band and are never
+# in tfvars or state. Every id below already exists in vihi-prod (populated
+# 2026-08-02 from the retired sops k8s secrets) -> import each before the first
+# apply, see README-IMPORTS.md. vihi-fcm-credentials is a secret VOLUME mount
+# (/etc/notification-service/fcm-credentials.json), not an env var.
+cloud_run_managed_secret_ids = [
+  "MEDIA_CDN_AUTH_SECRET",
+  "SERVICE_JWT_SECRET",
+  "vihi-2factor-api-key",
+  "vihi-admin-secret-encryption-key",
+  "vihi-app-reviewer-test-otp",
+  "vihi-app-reviewer-test-phone",
+  "vihi-apple-app-store-url",
+  "vihi-applinks-android-package-name",
+  "vihi-applinks-android-sha256-fingerprints",
+  "vihi-applinks-apple-bundle-id",
+  "vihi-applinks-apple-team-id",
+  "vihi-aws-rekognition-access-key-id",
+  "vihi-aws-rekognition-secret-access-key",
+  "vihi-db-password",
+  "vihi-digio-client-id",
+  "vihi-digio-client-secret",
+  "vihi-digio-webhook-secret",
+  "vihi-fcm-credentials",
+  "vihi-gemini-api-key",
+  "vihi-google-client-id",
+  "vihi-google-client-secret",
+  "vihi-jwt-secret",
+  "vihi-r2-access-key-id",
+  "vihi-r2-secret-access-key",
+  "vihi-sms-retriever-allowed-app-hashes",
+  "vihi-sms-retriever-app-hash",
+  "vihi-smtp-password",
+  "vihi-smtp-username",
+  "vihi-verification-hmac-secret",
+]
+
+cloud_run_secret_env_defaults = ["SERVICE_JWT_SECRET", "MEDIA_CDN_AUTH_SECRET"]
+
+# Secret-backed env vars. Mirrors
+# B-vihi-platform-ops/cloudrun/vihi-app/env/cloud_run_env.auto.tfvars.snippet.
+cloud_run_secret_env = {
+  DB_PASSWORD                          = { secret = "vihi-db-password" }
+  S3_ACCESS_KEY_ID                     = { secret = "vihi-r2-access-key-id" }
+  S3_SECRET_ACCESS_KEY                 = { secret = "vihi-r2-secret-access-key" }
+  MEDIA_CDN_AUTH_SECRET                = { secret = "MEDIA_CDN_AUTH_SECRET" }
+  JWT_SECRET                           = { secret = "vihi-jwt-secret" }
+  SERVICE_JWT_SECRET                   = { secret = "SERVICE_JWT_SECRET" }
+  GOOGLE_CLIENT_ID                     = { secret = "vihi-google-client-id" }
+  GOOGLE_CLIENT_SECRET                 = { secret = "vihi-google-client-secret" }
+  APP_REVIEWER_TEST_PHONE              = { secret = "vihi-app-reviewer-test-phone" }
+  APP_REVIEWER_TEST_OTP                = { secret = "vihi-app-reviewer-test-otp" }
+  APPLE_APP_STORE_URL                  = { secret = "vihi-apple-app-store-url" }
+  APPLINKS_ANDROID_PACKAGE_NAME        = { secret = "vihi-applinks-android-package-name" }
+  APPLINKS_ANDROID_SHA256_FINGERPRINTS = { secret = "vihi-applinks-android-sha256-fingerprints" }
+  APPLINKS_APPLE_TEAM_ID               = { secret = "vihi-applinks-apple-team-id" }
+  APPLINKS_APPLE_BUNDLE_ID             = { secret = "vihi-applinks-apple-bundle-id" }
+  DIGIO_CLIENT_ID                      = { secret = "vihi-digio-client-id" }
+  DIGIO_CLIENT_SECRET                  = { secret = "vihi-digio-client-secret" }
+  DIGIO_WEBHOOK_SECRET                 = { secret = "vihi-digio-webhook-secret" }
+  VERIFICATION_HMAC_SECRET             = { secret = "vihi-verification-hmac-secret" }
+  GEMINI_API_KEY                       = { secret = "vihi-gemini-api-key" }
+  AWS_REKOGNITION_ACCESS_KEY_ID        = { secret = "vihi-aws-rekognition-access-key-id" }
+  AWS_REKOGNITION_SECRET_ACCESS_KEY    = { secret = "vihi-aws-rekognition-secret-access-key" }
+  SMTP_USERNAME                        = { secret = "vihi-smtp-username" }
+  SMTP_PASSWORD                        = { secret = "vihi-smtp-password" }
+  TWO_FACTOR_API_KEY                   = { secret = "vihi-2factor-api-key" }
+  SMS_RETRIEVER_APP_HASH               = { secret = "vihi-sms-retriever-app-hash" }
+  SMS_RETRIEVER_ALLOWED_APP_HASHES     = { secret = "vihi-sms-retriever-allowed-app-hashes" }
+  ADMIN_SECRET_ENCRYPTION_KEY_BASE64   = { secret = "vihi-admin-secret-encryption-key" }
+}
+
+# NON-SECRET env only. Mirrors B-vihi-platform-ops/cloudrun/vihi-app/env/.
+# DB_HOST/DB_PORT/REDIS_*/NATS_URL/RUN_MIGRATIONS are computed in main.tf.
+cloud_run_env = {
+  # SERVICE_URL_USER    = "http://localhost:8001"
+  # SERVICE_URL_VIDEO   = "http://localhost:8002"
+  # SERVICE_URL_BOOKING = "http://localhost:8011"
+  # MEDIA_CDN_DOMAIN    = "media.vihi.now"
+  # SHARE_BASE_URL      = "https://vihi.now"
+}
+
+# --- GitHub Actions Workload Identity Federation (keyless deploys) ---
+enable_github_wif               = true
+github_org                      = "neosenth"
+github_wif_allowed_repositories = []   # empty = any repo in the org
+
+# --- Billing budgets (INR account; both budgets already exist -> import) ---
+enable_billing_budgets = true
+gcp_billing_account_id = "000000-000000-000000"
+gcp_billing_budgets = [
+  { key = "low", display_name = "vihi-prod ₹900 alert", units = "900" },
+  { key = "high", display_name = "vihi-prod ₹2200 alert", units = "2200" },
+]
+
+# --- Neon Postgres (project + 15 DBs already exist -> import) ---
+enable_neon = true
+# Org API key: Neon console -> org settings -> API keys. NEVER commit it.
+neon_api_key              = "napi_replace_me"
+neon_project_id           = "replace-with-neon-project-id"
+neon_project_display_name = "vihi-prod"
+neon_org_id               = "org-replace-me"
+neon_region_id            = "aws-ap-southeast-1"
+neon_pg_version           = 17
+# Required for importing databases (import ID = project/branch/name).
+# Find it with: neonctl branches list --project-id <id>
+neon_branch_id       = "br-replace-me"
+neon_owner_role_name = "neondb_owner"
+# Fallback DB_HOST when neon_api_key is absent; ignored once the module is on.
+neon_db_host_pooled = "ep-replace-me-pooler.ap-southeast-1.aws.neon.tech"
+
+# Service account Cloud Build runs as (usually <project-number>-compute@developer.gserviceaccount.com).
+cloud_build_service_account = ""

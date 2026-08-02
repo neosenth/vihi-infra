@@ -1,47 +1,3 @@
-module "gke_cluster" {
-  source = "../../modules/gcp/gke-cluster"
-
-  project_id                    = var.gcp_project_id
-  project_name                  = var.project_name
-  environment                   = var.environment
-  labels                        = var.gke_labels
-  enabled_services              = var.gke_enabled_services
-  cluster_name                  = var.cluster_name
-  region                        = var.gcp_region
-  zones                         = var.gke_zones
-  network_name                  = var.gke_network_name
-  subnet_name                   = var.gke_subnet_name
-  subnet_cidr                   = var.gke_subnet_cidr
-  pods_range_name               = var.gke_pods_range_name
-  pods_cidr                     = var.gke_pods_cidr
-  services_range_name           = var.gke_services_range_name
-  services_cidr                 = var.gke_services_cidr
-  router_name                   = var.gke_router_name
-  nat_name                      = var.gke_nat_name
-  master_ipv4_cidr_block        = var.gke_master_ipv4_cidr_block
-  master_authorized_cidr_blocks = var.gke_master_authorized_cidr_blocks
-  enable_private_endpoint       = var.gke_enable_private_endpoint
-  deletion_protection           = var.gke_deletion_protection
-  release_channel               = var.gke_release_channel
-  maintenance_start_time        = var.gke_maintenance_start_time
-  maintenance_end_time          = var.gke_maintenance_end_time
-  maintenance_recurrence        = var.gke_maintenance_recurrence
-  node_service_account_id       = var.gke_node_service_account_id
-  node_service_account_roles    = var.gke_node_service_account_roles
-  node_pool_name                = var.node_pool_name
-  node_machine_type             = var.gke_node_machine_type
-  node_disk_type                = var.gke_node_disk_type
-  node_disk_size_gb             = var.gke_node_disk_size_gb
-  node_image_type               = var.gke_node_image_type
-  node_count                    = var.gke_node_count
-  node_min_count                = var.gke_node_min_count
-  node_max_count                = var.gke_node_max_count
-  node_tags                     = var.gke_node_tags
-  node_enable_secure_boot       = var.gke_node_enable_secure_boot
-  node_upgrade_max_surge        = var.gke_node_upgrade_max_surge
-  node_upgrade_max_unavailable  = var.gke_node_upgrade_max_unavailable
-}
-
 locals {
   common_tags = {
     env        = var.environment
@@ -52,6 +8,230 @@ locals {
   worker_script_name             = var.cloudflare_manage_worker_script ? module.cloudflare_worker_video_forwarder[0].script_name : var.cloudflare_worker_script_name
   worker_lambda_url              = var.cloudflare_manage_worker_script ? module.aws_lambda_video_orchestrator_url[0].function_url : var.cloudflare_worker_lambda_url
   worker_bearer_token            = var.cloudflare_manage_worker_script ? random_password.cloudflare_worker_lambda_auth_token[0].result : var.cloudflare_worker_lambda_auth_token
+
+  ############################################################################
+  # Serverless platform (SERVERLESS_MIGRATION_PLAN.md Phase 3)
+  ############################################################################
+
+  serverless_enabled = var.enable_serverless_platform
+
+  # The Neon module needs an org API key. Without one the rest of the stack must
+  # still plan cleanly, so the module is switched off and DB_HOST falls back to
+  # the literal in tfvars.
+  # nonsensitive(): only the PRESENCE of the key matters here. Without this the
+  # sensitivity of neon_api_key taints every downstream local/output (including
+  # the plain Cloud Run env map), which Terraform refuses to emit.
+  neon_api_key_present = nonsensitive(length(trimspace(var.neon_api_key)) > 0)
+
+  neon_enabled = var.enable_serverless_platform && var.enable_neon && local.neon_api_key_present
+
+  neon_db_host_pooled = local.neon_enabled ? module.neon_project[0].database_host_pooler : var.neon_db_host_pooled
+
+  # Buckets are owned by module.gcp_localization_foundation. Both were deleted in
+  # the manual GKE teardown and get recreated by the same apply that stands up
+  # Cloud Run; the runtime SA is granted access to them by name.
+  localization_speech_staging_bucket = var.enable_localization_gcp ? module.gcp_localization_foundation[0].speech_staging_bucket_name : ""
+  localization_glossary_bucket       = var.enable_localization_gcp ? module.gcp_localization_foundation[0].glossary_bucket_name : ""
+
+  # Baseline env for the packed container. Everything service-specific
+  # (SERVICE_URL_*, per-service pool sizes, NATS/redis addresses, feature flags)
+  # is supplied through `cloud_run_env` in tfvars so this file does not have to
+  # track B-vihi-platform-ops/cloudrun/vihi-app/env/.
+  cloud_run_base_env = {
+    ENVIRONMENT          = var.environment
+    GOOGLE_CLOUD_PROJECT = var.gcp_project_id
+
+    # Neon pooled endpoint -- never the direct host: ~20 services fan into one
+    # Neon compute and the pooler is what absorbs that.
+    DB_HOST    = local.neon_db_host_pooled
+    DB_PORT    = "5432"
+    DB_SSLMODE = "require"
+
+    # Migrations run only via the vihi-migrate job (keeps cold starts fast).
+    RUN_MIGRATIONS = "false"
+
+    # In-container infrastructure (max_instances = 1 makes this coherent).
+    REDIS_MODE = "single"
+    REDIS_ADDR = "localhost:6379"
+    NATS_URL   = "nats://localhost:4222"
+
+    GOOGLE_SPEECH_STAGING_BUCKET = local.localization_speech_staging_bucket
+    GOOGLE_GLOSSARY_BUCKET       = local.localization_glossary_bucket
+  }
+
+  cloud_run_env = merge(local.cloud_run_base_env, var.cloud_run_env)
+
+  # ENV_VAR => Secret Manager secret. Values never enter Terraform state.
+  cloud_run_secret_env = merge(
+    {
+      for name in var.cloud_run_secret_env_defaults :
+      name => { secret = name, version = "latest" }
+    },
+    var.cloud_run_secret_env,
+  )
+}
+
+########################################
+# Serverless platform: APIs
+########################################
+
+module "gcp_project_services" {
+  count = local.serverless_enabled ? 1 : 0
+
+  source = "../../modules/gcp/project-services"
+
+  project_id = var.gcp_project_id
+  services   = var.gcp_serverless_services
+}
+
+# Cloud Build's runtime identity. Kept here rather than in a module because it
+# is three IAM bindings on an account Google creates for us — there is nothing
+# to encapsulate. GH_REPO_PAT (the token that fetches the private gen-SDK
+# repos during a build) is a Secret Manager secret whose *value* lives only in
+# Secret Manager; Terraform never sees it.
+resource "google_project_iam_member" "cloud_build" {
+  for_each = local.serverless_enabled && var.cloud_build_service_account != "" ? toset(var.cloud_build_roles) : toset([])
+
+  project = var.gcp_project_id
+  role    = each.value
+  member  = "serviceAccount:${var.cloud_build_service_account}"
+}
+
+########################################
+# Serverless platform: image registry
+########################################
+
+# IMPORTED -- created by hand 2026-08-02. See README-IMPORTS.md.
+module "gcp_artifact_registry" {
+  count = local.serverless_enabled ? 1 : 0
+
+  source     = "../../modules/gcp/artifact-registry"
+  depends_on = [module.gcp_project_services]
+
+  project_id                 = var.gcp_project_id
+  project_name               = var.project_name
+  environment                = var.environment
+  location                   = var.gcp_serverless_region
+  repository_id              = var.gcp_artifact_registry_repository_id
+  description                = var.gcp_artifact_registry_description
+  delete_untagged_after_days = var.gcp_artifact_registry_delete_untagged_after_days
+  keep_recent_versions       = var.gcp_artifact_registry_keep_recent_versions
+}
+
+########################################
+# Serverless platform: the packed app
+########################################
+
+module "gcp_cloud_run_app" {
+  count = local.serverless_enabled ? 1 : 0
+
+  source     = "../../modules/gcp/cloud-run-app"
+  depends_on = [module.gcp_project_services]
+
+  project_id   = var.gcp_project_id
+  project_name = var.project_name
+  environment  = var.environment
+  region       = var.gcp_serverless_region
+
+  image        = var.cloud_run_image
+  service_name = var.cloud_run_service_name
+
+  container_port          = var.cloud_run_container_port
+  cpu                     = var.cloud_run_cpu
+  memory                  = var.cloud_run_memory
+  min_instances           = var.cloud_run_min_instances
+  max_instances           = var.cloud_run_max_instances
+  concurrency             = var.cloud_run_concurrency
+  request_timeout_seconds = var.cloud_run_request_timeout_seconds
+  startup_cpu_boost       = var.cloud_run_startup_cpu_boost
+  health_check_path       = var.cloud_run_health_check_path
+  allow_unauthenticated   = true
+
+  env        = local.cloud_run_env
+  secret_env = local.cloud_run_secret_env
+
+  # FCM's service-account JSON must land on disk (notification-service reads the
+  # file, not an env var) — hence a secret volume rather than secret_env.
+  secret_volumes = var.cloud_run_secret_volumes
+
+  # IMPORTED secret containers (values are out-of-band).
+  app_secret_ids              = var.cloud_run_managed_secret_ids
+  extra_accessible_secret_ids = var.cloud_run_extra_accessible_secret_ids
+
+  runtime_service_account_id = var.cloud_run_runtime_service_account_id
+  project_roles              = var.cloud_run_runtime_project_roles
+  speech_staging_bucket_name = local.localization_speech_staging_bucket
+  glossary_bucket_name       = local.localization_glossary_bucket
+
+  enable_migrate_job = var.cloud_run_enable_migrate_job
+  migrate_job_name   = var.cloud_run_migrate_job_name
+
+  enable_tick_scheduler = var.cloud_run_enable_tick_scheduler
+  tick_url              = var.cloud_run_tick_url
+  tick_schedule         = var.cloud_run_tick_schedule
+}
+
+########################################
+# Serverless platform: keyless CI deploys
+########################################
+
+module "gcp_github_wif" {
+  count = local.serverless_enabled && var.enable_github_wif ? 1 : 0
+
+  source     = "../../modules/gcp/github-wif"
+  depends_on = [module.gcp_project_services]
+
+  project_id           = var.gcp_project_id
+  environment          = var.environment
+  github_org           = var.github_org
+  allowed_repositories = var.github_wif_allowed_repositories
+
+  grant_act_as_runtime_service_account = true
+  runtime_service_account_name         = module.gcp_cloud_run_app[0].runtime_service_account_name
+}
+
+########################################
+# Serverless platform: cost guardrails
+########################################
+
+# IMPORTED -- created by hand 2026-08-02. Amounts are INR (the billing account
+# is rupee-denominated). See README-IMPORTS.md.
+module "gcp_billing_budgets" {
+  count = local.serverless_enabled && var.enable_billing_budgets ? 1 : 0
+
+  source     = "../../modules/gcp/billing-budgets"
+  depends_on = [module.gcp_project_services]
+
+  providers = {
+    google = google.billing
+  }
+
+  billing_account_id = var.gcp_billing_account_id
+  filter_projects    = ["projects/${var.gcp_project_number}"]
+  budgets            = var.gcp_billing_budgets
+}
+
+########################################
+# Serverless platform: Neon Postgres
+########################################
+
+# IMPORTED -- project + 15 databases created by hand 2026-08-02.
+module "neon_project" {
+  count = local.neon_enabled ? 1 : 0
+
+  source = "../../modules/neon/project"
+
+  existing_project_id       = var.neon_project_id
+  project_display_name      = var.neon_project_display_name
+  org_id                    = var.neon_org_id
+  region_id                 = var.neon_region_id
+  pg_version                = var.neon_pg_version
+  history_retention_seconds = var.neon_history_retention_seconds
+  default_endpoint_settings = var.neon_default_endpoint_settings
+  branch_id                 = var.neon_branch_id
+  owner_role_name           = var.neon_owner_role_name
+  databases                 = var.neon_databases
+  roles                     = var.neon_roles
 }
 
 module "gcp_localization_foundation" {
@@ -294,4 +474,66 @@ module "cloudflare_worker_media_auth" {
   allowed_origins       = var.cloudflare_media_worker_allowed_origins
   media_cdn_auth_secret = var.cloudflare_media_cdn_auth_secret
   compatibility_date    = var.cloudflare_media_worker_compatibility_date
+}
+
+########################################
+# Serverless platform: custom domains
+########################################
+
+# Cloud Run domain mappings, NOT a Cloudflare Worker proxy in front of the
+# *.run.app URL. The reason is Host-based routing: Cloud Run's frontend routes
+# by the request Host, so a Worker must send the run.app host upstream — and
+# then Caddy inside the container no longer sees vihi.now / admin.vihi.now and
+# cannot pick the right site block. A domain mapping preserves the original
+# Host end to end, which is exactly what the packed container needs.
+#
+# Requires the domain to be verified with Google first (one-time, per account):
+#   gcloud domains verify vihi.now
+# Until then this is switched off and `terraform plan` stays clean.
+resource "google_cloud_run_domain_mapping" "app" {
+  for_each = local.serverless_enabled && var.enable_app_domain_mappings ? toset(var.app_domains) : toset([])
+
+  project  = var.gcp_project_id
+  location = var.gcp_serverless_region
+  name     = each.value
+
+  metadata {
+    namespace = var.gcp_project_id
+  }
+
+  spec {
+    route_name = var.cloud_run_service_name
+  }
+}
+
+# DNS is derived from whatever the mapping asks for rather than hard-coded:
+# Google returns A/AAAA for an apex and a CNAME for a subdomain, and the exact
+# set has changed before.
+#
+# proxied = false is required while the mapping provisions its certificate —
+# Google validates against the record it just told us to publish, and a proxied
+# record resolves to Cloudflare instead. admin.vihi.now is flipped to proxied
+# afterwards so Cloudflare Access can sit in front of it (see plan Phase 4.2).
+locals {
+  app_domain_dns_records = local.serverless_enabled && var.enable_app_domain_mappings ? merge([
+    for domain, mapping in google_cloud_run_domain_mapping.app : {
+      for idx, record in try(mapping.status[0].resource_records, []) :
+      "${domain}/${idx}" => {
+        domain = domain
+        type   = record.type
+        value  = record.rrdata
+      }
+    }
+  ]...) : {}
+}
+
+resource "cloudflare_dns_record" "app" {
+  for_each = local.app_domain_dns_records
+
+  zone_id = var.cloudflare_zone_id
+  name    = each.value.domain
+  type    = each.value.type
+  content = each.value.value
+  ttl     = 300
+  proxied = false
 }

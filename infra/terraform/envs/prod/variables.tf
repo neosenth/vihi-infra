@@ -698,3 +698,484 @@ variable "gcp_localization_service_account_key_public_key_type" {
   type        = string
   default     = "TYPE_X509_PEM_FILE"
 }
+
+################################################################################
+# Serverless platform (SERVERLESS_MIGRATION_PLAN.md Phase 3)
+#
+# GKE is gone. These variables describe the Cloud Run replacement: one packed
+# container, scale-to-zero, Neon Postgres, keyless CI. The gke_* variables above
+# are retained only because the localization/video modules and older state
+# reference the shared project/region values.
+################################################################################
+
+variable "enable_serverless_platform" {
+  description = "Master switch for the Cloud Run serverless platform (APIs, Artifact Registry, Cloud Run service/job, Scheduler, WIF, budgets)."
+  type        = bool
+  default     = true
+}
+
+variable "gcp_project_number" {
+  description = "GCP project NUMBER (not ID). Billing budgets and workload identity principals are addressed by number."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = !var.enable_serverless_platform || can(regex("^[0-9]+$", trimspace(var.gcp_project_number)))
+    error_message = "gcp_project_number must be the numeric project number when enable_serverless_platform is true."
+  }
+}
+
+variable "gcp_serverless_region" {
+  description = "Region for Cloud Run, Artifact Registry and Cloud Scheduler. Colocated with Neon aws-ap-southeast-1."
+  type        = string
+  default     = "asia-southeast1"
+}
+
+variable "gcp_serverless_services" {
+  description = "GCP APIs enabled for the serverless platform."
+  type        = list(string)
+  default = [
+    "run.googleapis.com",
+    "artifactregistry.googleapis.com",
+    "secretmanager.googleapis.com",
+    "cloudscheduler.googleapis.com",
+    "iamcredentials.googleapis.com",
+    "sts.googleapis.com",
+    "billingbudgets.googleapis.com",
+    "cloudbuild.googleapis.com",
+  ]
+}
+
+# --- Cloud Build ---
+# Images are built remotely by Cloud Build (see
+# B-vihi-platform-ops/cloudrun/vihi-app/cloudbuild.yaml) rather than on a
+# laptop: the packed image compiles ~17 Go services plus a Next.js app and two
+# Python venvs, which is an emulated cross-build on arm64 hardware.
+#
+# Cloud Build runs as the Compute Engine default service account, which in
+# projects created after mid-2024 is granted nothing by default. These are the
+# minimum roles for "read the uploaded source, write logs, push the image".
+variable "cloud_build_service_account" {
+  description = "Service account Cloud Build runs as. Empty disables the grants below."
+  type        = string
+  default     = ""
+}
+
+variable "cloud_build_roles" {
+  description = "Project roles granted to the Cloud Build service account."
+  type        = list(string)
+  default = [
+    "roles/storage.objectViewer",
+    "roles/logging.logWriter",
+    "roles/artifactregistry.writer",
+  ]
+}
+
+# --- Artifact Registry ---
+
+variable "gcp_artifact_registry_repository_id" {
+  description = "Artifact Registry docker repository ID holding the packed vihi-app image."
+  type        = string
+  default     = "vihi"
+}
+
+variable "gcp_artifact_registry_description" {
+  description = "Artifact Registry repository description. Must match the live repository's description or the first plan after import proposes clearing it."
+  type        = string
+  default     = "ViHi Cloud Run packed images"
+}
+
+variable "gcp_artifact_registry_delete_untagged_after_days" {
+  description = "When > 0, expire untagged image versions after N days. 0 keeps the imported repository policy-free."
+  type        = number
+  default     = 0
+}
+
+variable "gcp_artifact_registry_keep_recent_versions" {
+  description = "When > 0, always keep the N most recent image versions. 0 disables the KEEP policy."
+  type        = number
+  default     = 0
+}
+
+# --- Cloud Run ---
+
+variable "cloud_run_service_name" {
+  description = "Cloud Run service name for the packed application."
+  type        = string
+  default     = "vihi-app"
+}
+
+variable "cloud_run_image" {
+  description = <<-EOT
+    Image reference used to CREATE the service/job. Ignored on subsequent plans
+    (CI owns the tag via `gcloud run deploy`). Must point at an image that
+    actually exists before the first apply.
+  EOT
+  type        = string
+  default     = "asia-southeast1-docker.pkg.dev/vihi-prod/vihi/vihi-app:bootstrap"
+}
+
+variable "cloud_run_container_port" {
+  description = "Port the packed container listens on."
+  type        = number
+  default     = 8080
+}
+
+variable "cloud_run_cpu" {
+  description = "Cloud Run CPU limit."
+  type        = string
+  default     = "2"
+}
+
+variable "cloud_run_memory" {
+  description = "Cloud Run memory limit."
+  type        = string
+  default     = "2Gi"
+}
+
+variable "cloud_run_min_instances" {
+  description = "Minimum Cloud Run instances. Keep 0 -- anything else is an always-on bill."
+  type        = number
+  default     = 0
+}
+
+variable "cloud_run_max_instances" {
+  description = "Maximum Cloud Run instances. Keep 1 while nats/valkey run inside the container."
+  type        = number
+  default     = 1
+}
+
+variable "cloud_run_concurrency" {
+  description = "Max concurrent requests per instance."
+  type        = number
+  default     = 200
+}
+
+variable "cloud_run_request_timeout_seconds" {
+  description = "Cloud Run request timeout (max 3600). Caps the app's 1h streaming timeouts."
+  type        = number
+  default     = 3600
+}
+
+variable "cloud_run_startup_cpu_boost" {
+  description = "Enable startup CPU boost to cut cold-start latency."
+  type        = bool
+  default     = true
+}
+
+variable "cloud_run_health_check_path" {
+  description = "Startup probe path answered by caddy once the gateway is healthy."
+  type        = string
+  default     = "/healthz"
+}
+
+variable "cloud_run_env" {
+  description = <<-EOT
+    Extra plain environment variables for the packed container, merged over the
+    baseline computed in main.tf. This is where SERVICE_URL_* localhost routing,
+    per-service DB pool sizes and feature flags go. NEVER put secrets here --
+    tfvars is gitignored but env vars are visible in the Cloud Run console and
+    in Terraform state.
+  EOT
+  type        = map(string)
+  default     = {}
+}
+
+variable "cloud_run_secret_env_defaults" {
+  description = "Secret Manager secret IDs exposed to the container under their own name (ENV name == secret ID)."
+  type        = list(string)
+  default = [
+    "SERVICE_JWT_SECRET",
+    "MEDIA_CDN_AUTH_SECRET",
+  ]
+}
+
+variable "cloud_run_secret_env" {
+  description = "Additional secret-backed env vars where the env name differs from the secret ID: ENV_NAME => { secret, version }."
+  type = map(object({
+    secret  = string
+    version = optional(string, "latest")
+  }))
+  default = {}
+}
+
+variable "cloud_run_managed_secret_ids" {
+  description = <<-EOT
+    Secret Manager secret CONTAINERS Terraform owns. Versions/values are never
+    managed here. The two prod secrets already exist and must be imported before
+    the first apply -- see README-IMPORTS.md. Add provider keys (Gemini, AWS,
+    2Factor, SMTP, R2) to this list as they are created.
+  EOT
+  type        = list(string)
+  default = [
+    "SERVICE_JWT_SECRET",
+    "MEDIA_CDN_AUTH_SECRET",
+  ]
+}
+
+variable "cloud_run_extra_accessible_secret_ids" {
+  description = "Pre-existing secrets the runtime SA may read but Terraform does not own."
+  type        = list(string)
+  default     = []
+}
+
+variable "cloud_run_runtime_service_account_id" {
+  description = "Account ID for the Cloud Run runtime service account."
+  type        = string
+  default     = "vihi-app-runtime"
+}
+
+variable "cloud_run_runtime_project_roles" {
+  description = <<-EOT
+    Project IAM roles for the Cloud Run runtime SA. Kept deliberately small
+    (plan 3.1: "Secret Manager accessor, Speech API + staging bucket RW, nothing
+    else"). cloudtranslate.user is included because the packed image also runs
+    localization-service, which calls the Translation API; logWriter lets the app
+    write structured logs through the Logging API.
+  EOT
+  type        = list(string)
+  default = [
+    "roles/speech.client",
+    "roles/cloudtranslate.user",
+    "roles/logging.logWriter",
+  ]
+}
+
+variable "cloud_run_enable_migrate_job" {
+  description = "Create the vihi-migrate Cloud Run job (same image, MODE=migrate)."
+  type        = bool
+  default     = true
+}
+
+variable "cloud_run_migrate_job_name" {
+  description = "Cloud Run migrate job name."
+  type        = string
+  default     = "vihi-migrate"
+}
+
+variable "cloud_run_enable_tick_scheduler" {
+  description = "Create the Cloud Scheduler tick that wakes CPU-throttled background workers."
+  type        = bool
+  default     = true
+}
+
+variable "cloud_run_tick_url" {
+  description = "URL hit by the Cloud Scheduler tick."
+  type        = string
+  default     = "https://api.vihi.now/internal/tick"
+}
+
+variable "cloud_run_tick_schedule" {
+  description = "Cron schedule for the tick. Shorten if event lag becomes annoying; every minute is still cheap but not free."
+  type        = string
+  default     = "*/10 * * * *"
+}
+
+# --- GitHub Actions Workload Identity Federation ---
+
+variable "enable_github_wif" {
+  description = "Create the GitHub Actions workload identity pool/provider and CI deployer service account."
+  type        = bool
+  default     = true
+}
+
+variable "github_org" {
+  description = "GitHub organisation whose Actions workflows may deploy."
+  type        = string
+  default     = "neosenth"
+}
+
+variable "github_wif_allowed_repositories" {
+  description = "Optional owner/repo allowlist. Empty trusts every repository in github_org."
+  type        = list(string)
+  default     = []
+}
+
+# --- Billing budgets ---
+
+variable "enable_billing_budgets" {
+  description = "Manage the Cloud Billing budgets."
+  type        = bool
+  default     = true
+}
+
+variable "gcp_billing_account_id" {
+  description = "Cloud Billing account ID owning the budgets (INR-denominated)."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = !var.enable_billing_budgets || length(trimspace(var.gcp_billing_account_id)) > 0
+    error_message = "gcp_billing_account_id is required when enable_billing_budgets is true."
+  }
+}
+
+variable "gcp_billing_budgets" {
+  description = "Budgets to manage. `units` is whole rupees."
+  type = list(object({
+    key                = string
+    display_name       = string
+    units              = string
+    currency_code      = optional(string)
+    threshold_percents = optional(list(number))
+  }))
+  default = [
+    {
+      key          = "low"
+      display_name = "vihi-prod ₹900 alert"
+      units        = "900"
+    },
+    {
+      key          = "high"
+      display_name = "vihi-prod ₹2200 alert"
+      units        = "2200"
+    },
+  ]
+}
+
+# --- Neon Postgres ---
+
+variable "enable_neon" {
+  description = "Manage the Neon project/databases with Terraform. Also requires a non-empty neon_api_key."
+  type        = bool
+  default     = true
+}
+
+variable "neon_api_key" {
+  description = <<-EOT
+    Neon ORG API key (console -> org settings -> API keys). Sensitive: keep it in
+    the gitignored terraform.tfvars only. When empty the Neon module is skipped
+    entirely so the rest of the stack still plans.
+  EOT
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "neon_project_id" {
+  description = "Existing Neon project ID (used for import instructions and as an assertion of which project this config adopts)."
+  type        = string
+  default     = ""
+}
+
+variable "neon_project_display_name" {
+  description = "Neon project name. Must match the live project's name or the first plan proposes a rename."
+  type        = string
+  default     = "vihi-prod"
+}
+
+variable "neon_org_id" {
+  description = "Neon organisation ID that owns the project."
+  type        = string
+  default     = ""
+}
+
+variable "neon_region_id" {
+  description = "Neon region ID."
+  type        = string
+  default     = "aws-ap-southeast-1"
+}
+
+variable "neon_pg_version" {
+  description = "PostgreSQL major version on Neon."
+  type        = number
+  default     = 17
+}
+
+variable "neon_history_retention_seconds" {
+  description = "Neon point-in-time restore window. 21600s (6h) matches the live free-tier project."
+  type        = number
+  default     = 21600
+}
+
+variable "neon_default_endpoint_settings" {
+  description = "Autoscaling/suspend settings for the Neon default compute endpoint. suspend_timeout_seconds = 0 means Neon's default (5 min) scale-to-zero delay."
+  type = object({
+    autoscaling_limit_min_cu = optional(number)
+    autoscaling_limit_max_cu = optional(number)
+    suspend_timeout_seconds  = optional(number)
+  })
+  default = {
+    autoscaling_limit_min_cu = 0.25
+    autoscaling_limit_max_cu = 0.25
+    suspend_timeout_seconds  = 0
+  }
+}
+
+variable "neon_branch_id" {
+  description = "Default branch ID (br-...). Required to import the databases; leave empty on a from-scratch create."
+  type        = string
+  default     = ""
+}
+
+variable "neon_owner_role_name" {
+  description = "Role owning every service database."
+  type        = string
+  default     = "neondb_owner"
+}
+
+variable "neon_databases" {
+  description = "The 15 service databases."
+  type        = list(string)
+  default = [
+    "vihi_user_db",
+    "vihi_admin_db",
+    "vihi_web_db",
+    "vihi_video_db",
+    "vihi_interaction_db",
+    "vihi_chat_db",
+    "vihi_content_db",
+    "vihi_feed_db",
+    "vihi_feed_ml_db",
+    "vihi_notification_db",
+    "vihi_share_link_db",
+    "vihi_booking_db",
+    "vihi_ai_db",
+    "vihi_localization_db",
+    "vihi_verification_db",
+  ]
+}
+
+variable "neon_roles" {
+  description = "Extra Neon roles beyond the implicit default-branch owner role. Normally empty."
+  type        = list(string)
+  default     = []
+}
+
+variable "neon_db_host_pooled" {
+  description = <<-EOT
+    Fallback Neon POOLED host for DB_HOST when the Neon module is disabled (no
+    API key). Looks like ep-xxx-pooler.ap-southeast-1.aws.neon.tech.
+  EOT
+  type        = string
+  default     = ""
+}
+
+variable "cloud_run_secret_volumes" {
+  description = "Secret Manager secrets mounted as files in the packed container."
+  type = map(object({
+    secret     = string
+    mount_path = string
+    file_name  = string
+    version    = optional(string, "latest")
+  }))
+  default = {
+    fcm-credentials = {
+      secret     = "vihi-fcm-credentials"
+      mount_path = "/etc/notification-service"
+      file_name  = "fcm-credentials.json"
+    }
+  }
+}
+
+variable "enable_app_domain_mappings" {
+  description = "Map the custom domains onto Cloud Run. Requires `gcloud domains verify` to have been completed for the zone."
+  type        = bool
+  default     = false
+}
+
+variable "app_domains" {
+  description = "Hostnames served by the packed Cloud Run app."
+  type        = list(string)
+  default     = ["api.vihi.now", "vihi.now", "admin.vihi.now"]
+}

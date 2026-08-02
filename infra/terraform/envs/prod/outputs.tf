@@ -1,65 +1,3 @@
-output "cluster_id" {
-  description = "GKE cluster resource ID"
-  value       = module.gke_cluster.cluster_id
-}
-
-output "cluster_name" {
-  description = "GKE cluster name"
-  value       = module.gke_cluster.cluster_name
-}
-
-output "cluster_region" {
-  description = "GCP region where the cluster is deployed"
-  value       = module.gke_cluster.cluster_region
-}
-
-output "cluster_endpoint" {
-  description = "Kubernetes API endpoint"
-  value       = module.gke_cluster.cluster_endpoint
-  sensitive   = true
-}
-
-output "cluster_version" {
-  description = "Resolved Kubernetes version"
-  value       = module.gke_cluster.cluster_version
-}
-
-output "kubeconfig_raw" {
-  description = "Kubeconfig using gke-gcloud-auth-plugin exec authentication"
-  value       = module.gke_cluster.kubeconfig_raw
-  sensitive   = true
-}
-
-output "gcloud_get_credentials_command" {
-  description = "Command to configure kubectl credentials for the GKE cluster"
-  value       = module.gke_cluster.gcloud_get_credentials_command
-}
-
-output "kubeconfig_write_command" {
-  description = "Command to write kubeconfig into envs/prod/kubeconfig.yaml"
-  value       = "terraform output -raw kubeconfig_raw > kubeconfig.yaml"
-}
-
-output "cluster_network_name" {
-  description = "Dedicated GKE VPC name"
-  value       = module.gke_cluster.network_name
-}
-
-output "cluster_subnet_name" {
-  description = "Dedicated GKE subnet name"
-  value       = module.gke_cluster.subnet_name
-}
-
-output "cluster_node_pool_name" {
-  description = "GKE worker node pool name"
-  value       = module.gke_cluster.node_pool_name
-}
-
-output "cluster_node_service_account_email" {
-  description = "GKE node service account email"
-  value       = module.gke_cluster.node_service_account_email
-}
-
 output "video_pipeline_enabled" {
   description = "Whether cross-cloud video pipeline resources are enabled"
   value       = var.enable_video_pipeline
@@ -185,4 +123,83 @@ output "localization_gcp_server_runtime_secret_name" {
 output "localization_gcp_worker_runtime_secret_name" {
   description = "Secret Manager secret name reserved for worker runtime credentials/bootstrap values."
   value       = var.enable_localization_gcp ? module.gcp_localization_foundation[0].worker_runtime_secret_name : null
+}
+
+################################################################################
+# Serverless platform
+################################################################################
+
+output "serverless_platform_enabled" {
+  description = "Whether the Cloud Run serverless platform is managed here."
+  value       = var.enable_serverless_platform
+}
+
+output "artifact_registry_docker_repository_url" {
+  description = "Base image path for the packed vihi-app image."
+  value       = local.serverless_enabled ? module.gcp_artifact_registry[0].docker_repository_url : null
+}
+
+output "cloud_run_service_uri" {
+  description = "Default *.run.app URL for the packed Cloud Run service (origin for Cloudflare / domain mappings)."
+  value       = local.serverless_enabled ? module.gcp_cloud_run_app[0].service_uri : null
+}
+
+output "cloud_run_service_name" {
+  description = "Cloud Run service name."
+  value       = local.serverless_enabled ? module.gcp_cloud_run_app[0].service_name : null
+}
+
+output "cloud_run_migrate_job_name" {
+  description = "Cloud Run migrate job name."
+  value       = local.serverless_enabled ? module.gcp_cloud_run_app[0].migrate_job_name : null
+}
+
+output "cloud_run_runtime_service_account_email" {
+  description = "Runtime service account used by the Cloud Run service and migrate job."
+  value       = local.serverless_enabled ? module.gcp_cloud_run_app[0].runtime_service_account_email : null
+}
+
+output "cloud_run_tick_job_name" {
+  description = "Cloud Scheduler tick job name."
+  value       = local.serverless_enabled ? module.gcp_cloud_run_app[0].tick_job_name : null
+}
+
+output "github_wif_provider_name" {
+  description = "workload_identity_provider value for google-github-actions/auth."
+  value       = local.serverless_enabled && var.enable_github_wif ? module.gcp_github_wif[0].provider_name : null
+}
+
+output "github_wif_deployer_service_account_email" {
+  description = "service_account value for google-github-actions/auth."
+  value       = local.serverless_enabled && var.enable_github_wif ? module.gcp_github_wif[0].deployer_service_account_email : null
+}
+
+output "github_actions_auth_snippet" {
+  description = "Ready-to-paste auth step for the CI workflow in B-vihi-platform-ops."
+  value       = local.serverless_enabled && var.enable_github_wif ? module.gcp_github_wif[0].github_actions_auth_snippet : null
+}
+
+output "billing_budget_names" {
+  description = "Managed Cloud Billing budget resource names."
+  value       = local.serverless_enabled && var.enable_billing_budgets ? module.gcp_billing_budgets[0].budget_names : null
+}
+
+output "neon_managed" {
+  description = "Whether the Neon project is managed by Terraform in this workspace (requires neon_api_key)."
+  value       = local.neon_enabled
+}
+
+output "neon_database_host_pooled" {
+  description = "Neon POOLED host used as DB_HOST by the packed container."
+  value       = local.neon_db_host_pooled
+}
+
+output "neon_databases" {
+  description = "Neon databases managed by Terraform."
+  value       = local.neon_enabled ? module.neon_project[0].databases : []
+}
+
+output "neon_import_commands" {
+  description = "Exact `terraform import` commands for adopting the hand-made Neon project, databases and roles."
+  value       = local.neon_enabled ? module.neon_project[0].import_commands : []
 }

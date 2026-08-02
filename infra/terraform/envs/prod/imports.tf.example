@@ -1,0 +1,176 @@
+################################################################################
+# ONE-SHOT import blocks for the resources created by hand on 2026-08-02.
+#
+#   cp imports.tf.example imports.tf
+#   terraform plan     # every entry must say "will be imported"
+#   terraform apply
+#   rm imports.tf      # REQUIRED
+#
+# This file is kept as `.example` on purpose. Terraform re-evaluates `import`
+# blocks on EVERY plan, and once a resource is in state the block becomes a hard
+# error ("Resource already managed by Terraform"). Leaving it in place breaks
+# every subsequent plan.
+#
+# Prefer the `terraform import` CLI commands in README-IMPORTS.md, which have no
+# cleanup step to forget.
+#
+# The Neon entries require `neon_api_key` in terraform.tfvars -- without it the
+# neon module is count-zero and these addresses do not exist.
+################################################################################
+
+# --- Artifact Registry ------------------------------------------------------
+
+import {
+  to = module.gcp_artifact_registry[0].google_artifact_registry_repository.this
+  id = "projects/vihi-prod/locations/asia-southeast1/repositories/vihi"
+}
+
+# --- Secret Manager (containers only; versions are never managed) -----------
+
+import {
+  to = module.gcp_cloud_run_app[0].google_secret_manager_secret.app["SERVICE_JWT_SECRET"]
+  id = "projects/vihi-prod/secrets/SERVICE_JWT_SECRET"
+}
+
+import {
+  to = module.gcp_cloud_run_app[0].google_secret_manager_secret.app["MEDIA_CDN_AUTH_SECRET"]
+  id = "projects/vihi-prod/secrets/MEDIA_CDN_AUTH_SECRET"
+}
+
+# --- Billing budgets (INR) --------------------------------------------------
+# UUIDs from: gcloud billing budgets list --billing-account=01A07F-3F3482-CFC833
+
+import {
+  # "vihi-prod ₹900 alert"
+  to = module.gcp_billing_budgets[0].google_billing_budget.this["low"]
+  id = "billingAccounts/01A07F-3F3482-CFC833/budgets/808e47f6-1590-4c4e-83b3-261ffe54f44e"
+}
+
+import {
+  # "vihi-prod ₹2200 alert"
+  to = module.gcp_billing_budgets[0].google_billing_budget.this["high"]
+  id = "billingAccounts/01A07F-3F3482-CFC833/budgets/01dfd9b7-3c17-4726-921f-d7130fabe28d"
+}
+
+# --- Neon: project ----------------------------------------------------------
+
+import {
+  to = module.neon_project[0].neon_project.this
+  id = "cool-forest-78656543"
+}
+
+# --- Neon: the 15 service databases ----------------------------------------
+# ID format: <project>/<branch>/<database>
+
+import {
+  to = module.neon_project[0].neon_database.this["vihi_user_db"]
+  id = "cool-forest-78656543/br-empty-cell-az39od7v/vihi_user_db"
+}
+
+import {
+  to = module.neon_project[0].neon_database.this["vihi_admin_db"]
+  id = "cool-forest-78656543/br-empty-cell-az39od7v/vihi_admin_db"
+}
+
+import {
+  to = module.neon_project[0].neon_database.this["vihi_web_db"]
+  id = "cool-forest-78656543/br-empty-cell-az39od7v/vihi_web_db"
+}
+
+import {
+  to = module.neon_project[0].neon_database.this["vihi_video_db"]
+  id = "cool-forest-78656543/br-empty-cell-az39od7v/vihi_video_db"
+}
+
+import {
+  to = module.neon_project[0].neon_database.this["vihi_interaction_db"]
+  id = "cool-forest-78656543/br-empty-cell-az39od7v/vihi_interaction_db"
+}
+
+import {
+  to = module.neon_project[0].neon_database.this["vihi_chat_db"]
+  id = "cool-forest-78656543/br-empty-cell-az39od7v/vihi_chat_db"
+}
+
+import {
+  to = module.neon_project[0].neon_database.this["vihi_content_db"]
+  id = "cool-forest-78656543/br-empty-cell-az39od7v/vihi_content_db"
+}
+
+import {
+  to = module.neon_project[0].neon_database.this["vihi_feed_db"]
+  id = "cool-forest-78656543/br-empty-cell-az39od7v/vihi_feed_db"
+}
+
+import {
+  to = module.neon_project[0].neon_database.this["vihi_feed_ml_db"]
+  id = "cool-forest-78656543/br-empty-cell-az39od7v/vihi_feed_ml_db"
+}
+
+import {
+  to = module.neon_project[0].neon_database.this["vihi_notification_db"]
+  id = "cool-forest-78656543/br-empty-cell-az39od7v/vihi_notification_db"
+}
+
+import {
+  to = module.neon_project[0].neon_database.this["vihi_share_link_db"]
+  id = "cool-forest-78656543/br-empty-cell-az39od7v/vihi_share_link_db"
+}
+
+import {
+  to = module.neon_project[0].neon_database.this["vihi_booking_db"]
+  id = "cool-forest-78656543/br-empty-cell-az39od7v/vihi_booking_db"
+}
+
+import {
+  to = module.neon_project[0].neon_database.this["vihi_ai_db"]
+  id = "cool-forest-78656543/br-empty-cell-az39od7v/vihi_ai_db"
+}
+
+import {
+  to = module.neon_project[0].neon_database.this["vihi_localization_db"]
+  id = "cool-forest-78656543/br-empty-cell-az39od7v/vihi_localization_db"
+}
+
+import {
+  to = module.neon_project[0].neon_database.this["vihi_verification_db"]
+  id = "cool-forest-78656543/br-empty-cell-az39od7v/vihi_verification_db"
+}
+
+# --- Optional: APIs already enabled ----------------------------------------
+# Cosmetic only -- enabling an already-enabled API is a no-op.
+
+import {
+  to = module.gcp_project_services[0].google_project_service.this["run.googleapis.com"]
+  id = "vihi-prod/run.googleapis.com"
+}
+
+import {
+  to = module.gcp_project_services[0].google_project_service.this["artifactregistry.googleapis.com"]
+  id = "vihi-prod/artifactregistry.googleapis.com"
+}
+
+import {
+  to = module.gcp_project_services[0].google_project_service.this["secretmanager.googleapis.com"]
+  id = "vihi-prod/secretmanager.googleapis.com"
+}
+
+import {
+  to = module.gcp_project_services[0].google_project_service.this["cloudscheduler.googleapis.com"]
+  id = "vihi-prod/cloudscheduler.googleapis.com"
+}
+
+import {
+  to = module.gcp_project_services[0].google_project_service.this["iamcredentials.googleapis.com"]
+  id = "vihi-prod/iamcredentials.googleapis.com"
+}
+
+import {
+  to = module.gcp_project_services[0].google_project_service.this["sts.googleapis.com"]
+  id = "vihi-prod/sts.googleapis.com"
+}
+
+import {
+  to = module.gcp_project_services[0].google_project_service.this["billingbudgets.googleapis.com"]
+  id = "vihi-prod/billingbudgets.googleapis.com"
+}

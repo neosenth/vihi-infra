@@ -1,12 +1,49 @@
-# Prod Terraform Environment (GKE + Video Pipeline)
+# Prod Terraform Environment (Cloud Run + Video Pipeline)
 
 This environment provisions:
 
-- Google Kubernetes Engine production cluster in `asia-south1`.
+- **Serverless platform** (`SERVERLESS_MIGRATION_PLAN.md` Phase 3): Cloud Run
+  service `vihi-app` + job `vihi-migrate` + Cloud Scheduler tick in
+  `asia-southeast1`, Artifact Registry, GitHub Actions Workload Identity
+  Federation, INR billing budgets, and the Neon Postgres project (15 databases).
 - Prod video pipeline resources on AWS + Cloudflare.
-- Prod Google Cloud localization resources.
+- Prod Google Cloud localization resources (Speech staging + glossary buckets).
 
-Dev intentionally keeps its Hetzner cluster. Prod intentionally uses GKE, while the cross-cloud service resources stay aligned with dev.
+**GKE is gone.** The cluster was torn down on 2026-08-02 and
+`module "gke_cluster"` was removed from both config and state; the surviving
+`gke_*` variables only carry shared project/region values. Sections below that
+mention `kubectl`, Flux or the platform bootstrap describe the retired topology
+and are kept for history until Phase 5 tombstones them.
+
+## Before your first apply: IMPORT
+
+Several resources were created by hand on 2026-08-02 (Artifact Registry repo,
+two Secret Manager secrets, two billing budgets, the Neon project and its 15
+databases). They are declared in Terraform but **not yet in state** — importing
+them is mandatory or the apply fails with `409 ALREADY_EXISTS` / creates
+duplicates. Exact commands: **[README-IMPORTS.md](./README-IMPORTS.md)**.
+
+## Serverless-specific notes
+
+- **Cost invariants.** `cloud_run_min_instances = 0`, `cloud_run_max_instances = 1`,
+  and CPU throttling between requests (`cpu_idle = true`, hardcoded in
+  `modules/gcp/cloud-run-app`). Changing any of these turns a ~$3/mo bill into a
+  ~$100+/mo one. The Cloud Scheduler tick is the sanctioned way to give
+  background workers CPU.
+- **Terraform owns shape, CI owns contents.** The container image is
+  `ignore_changes`d so `gcloud run deploy` from GitHub Actions never fights a
+  plan. The first apply still needs a real image pushed to Artifact Registry.
+- **Secrets.** Terraform manages secret *containers* only, never versions —
+  values are written straight into Secret Manager and never enter state or a
+  saved plan file (a `tfplan` is a zip of the full state; treat it as secret).
+- **Neon.** Requires `neon_api_key` (org API key) in the gitignored
+  `terraform.tfvars`. Without it `module.neon_project` is `count = 0` and
+  everything else still plans; `DB_HOST` then falls back to `neon_db_host_pooled`.
+- Uses the community `kislerdm/neon` provider — there is no first-party Neon
+  provider. Extensions (`vector`, `postgis`, …) are not modellable and come from
+  the service migrations.
+
+Dev intentionally kept its Hetzner cluster and has since been torn down as well.
 
 ## Quick Start
 
