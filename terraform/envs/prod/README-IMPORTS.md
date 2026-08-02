@@ -37,7 +37,7 @@ neon owner role neondb_owner
 
 ## Option A — one-shot `terraform import` commands (recommended)
 
-Run from `infra/terraform/envs/prod`. Each command is idempotent in the sense
+Run from `terraform/envs/prod`. Each command is idempotent in the sense
 that re-running it after success fails loudly ("Resource already managed"),
 which is the behaviour you want.
 

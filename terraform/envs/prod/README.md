@@ -84,7 +84,7 @@ The generated kubeconfig uses `gke-gcloud-auth-plugin`; install it with:
 After the GKE cluster is ready and `kubectl` points at prod:
 
 1. Go to the platform ops repo:
-   - `cd ../../../../../B-vihi-platform-ops`
+   - `cd ../../../../../vihi-platform`
 2. Apply secrets:
    - `make secrets ENV=prod`
 3. Install platform components:
