@@ -97,6 +97,18 @@ variable "deployer_project_roles" {
     "roles/artifactregistry.writer",
     # `run deploy` the service and `run jobs execute` the migrate job
     "roles/run.developer",
+    # `gcloud builds submit` — CI does not build on the runner, it hands the
+    # workspace to Cloud Build. builds.editor alone is not enough: submit also
+    # writes the source tarball to the gs://<project>_cloudbuild staging bucket
+    # and needs serviceusage.services.use to consume the API.
+    "roles/cloudbuild.builds.editor",
+    "roles/serviceusage.serviceUsageConsumer",
+    # storage.admin, not objectAdmin: `builds submit` stats the
+    # gs://<project>_cloudbuild staging bucket before uploading, and
+    # storage.buckets.get is a BUCKET permission that objectAdmin does not
+    # carry. The symptom is a confusing "forbidden from accessing the bucket
+    # ... or serviceusage.services.use" error that points at the wrong thing.
+    "roles/storage.admin",
   ]
 }
 
