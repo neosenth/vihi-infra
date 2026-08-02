@@ -240,3 +240,5 @@ neon_db_host_pooled = "ep-replace-me-pooler.ap-southeast-1.aws.neon.tech"
 
 # Service account Cloud Build runs as (usually <project-number>-compute@developer.gserviceaccount.com).
 cloud_build_service_account = ""
+
+build_alert_email = ""

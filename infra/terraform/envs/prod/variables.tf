@@ -1184,3 +1184,9 @@ variable "app_domains" {
   type        = list(string)
   default     = ["api.vihi.now", "vihi.now", "admin.vihi.now"]
 }
+
+variable "build_alert_email" {
+  description = "Address notified when a Cloud Build run fails. Empty disables the alert."
+  type        = string
+  default     = ""
+}

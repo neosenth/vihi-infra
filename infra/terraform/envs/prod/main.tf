@@ -548,3 +548,81 @@ resource "cloudflare_dns_record" "app" {
   ttl     = 300
   proxied = false
 }
+
+########################################
+# Build failure alerting
+########################################
+
+# Cloud Build now runs the whole deploy pipeline, which means a failure no
+# longer shows up as a red X in GitHub Actions — nothing is watching. This is
+# what replaces that signal.
+#
+# A log-based alert rather than the Pub/Sub route: Cloud Build can publish
+# build status to a `cloud-builds` topic, but consuming it needs a subscriber
+# service to actually deliver anything. The audit log already carries the
+# failure, so this needs no code and nothing to keep running.
+#
+# Filter derived empirically, not guessed: a failed build emits an audit entry
+# with severity=ERROR and operation.last=true. Verified against real builds —
+# it matched all known failures and did not match an in-progress one.
+resource "google_monitoring_notification_channel" "build_alerts" {
+  count = local.serverless_enabled && var.build_alert_email != "" ? 1 : 0
+
+  project      = var.gcp_project_id
+  display_name = "vihi build alerts"
+  type         = "email"
+
+  labels = {
+    email_address = var.build_alert_email
+  }
+}
+
+resource "google_monitoring_alert_policy" "build_failed" {
+  count = local.serverless_enabled && var.build_alert_email != "" ? 1 : 0
+
+  project      = var.gcp_project_id
+  display_name = "Cloud Build failed (vihi-app pipeline)"
+  combiner     = "OR"
+
+  documentation {
+    content   = <<-EOT
+      A Cloud Build run failed. Since the pipeline is build -> migrate ->
+      deploy -> smoke, WHERE it failed tells you the blast radius:
+
+      - assemble/build : nothing shipped.
+      - migrate        : nothing shipped. The previous revision is still
+                         serving. The schema may be partially applied —
+                         check before retrying.
+      - deploy         : migrations DID apply. The previous revision is still
+                         serving code that predates them.
+      - smoke          : the new revision IS live and failing. Roll back:
+                         gcloud run services update-traffic vihi-app \
+                           --region asia-southeast1 --to-revisions <prev>=100
+
+      Logs: https://console.cloud.google.com/cloud-build/builds?project=${var.gcp_project_id}
+    EOT
+    mime_type = "text/markdown"
+  }
+
+  conditions {
+    display_name = "build failure log entry"
+
+    condition_matched_log {
+      filter = join(" AND ", [
+        "resource.type=\"build\"",
+        "severity=ERROR",
+        "operation.last=true",
+      ])
+    }
+  }
+
+  # Log-based alerts require a notification rate limit.
+  alert_strategy {
+    notification_rate_limit {
+      period = "300s"
+    }
+    auto_close = "604800s"
+  }
+
+  notification_channels = [google_monitoring_notification_channel.build_alerts[0].id]
+}
