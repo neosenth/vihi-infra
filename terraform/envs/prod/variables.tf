@@ -959,9 +959,27 @@ variable "cloud_run_migrate_job_name" {
 }
 
 variable "cloud_run_enable_tick_scheduler" {
-  description = "Create the Cloud Scheduler tick that wakes CPU-throttled background workers."
+  description = <<-EOT
+    Create the Cloud Scheduler tick that wakes CPU-throttled background workers.
+
+    OFF by default, deliberately. The tick worked -- it gave the in-process
+    outbox drain, NATS consumers and hold-expiry sweeps a CPU window under
+    request billing -- but it also kept the container alive around the clock,
+    which kept those pollers querying, which stopped Neon's compute from ever
+    suspending: 0.25 CU x 24h = 180 CU-hr/month against a 100 CU-hr free tier,
+    exhausted in ~17 days.
+
+    With it off, the container sleeps ~15 min after the last request and Neon
+    suspends ~5 min later, so idle really is idle on both sides. The trade is a
+    ~3-5s cold start for the first visitor after a quiet spell, and background
+    work only running when there is traffic -- which is sound, because the
+    events it drains are created BY user traffic in the first place.
+
+    The /internal/tick endpoint still exists and can be curled by hand to force
+    a drain.
+  EOT
   type        = bool
-  default     = true
+  default     = false
 }
 
 variable "cloud_run_tick_url" {
