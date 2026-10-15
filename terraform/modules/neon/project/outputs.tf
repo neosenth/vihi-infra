@@ -14,7 +14,7 @@ output "database_host" {
 }
 
 output "database_host_pooler" {
-  description = "Pooled database host. This is what the packed container's DB_HOST must use -- ~20 services fan into one Neon compute."
+  description = "Pooled database host, for clients compatible with transaction pooling. The packed lib/pq services use database_host instead."
   value       = neon_project.this.database_host_pooler
 }
 

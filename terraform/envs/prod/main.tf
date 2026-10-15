@@ -26,6 +26,7 @@ locals {
   neon_enabled = var.enable_serverless_platform && var.enable_neon && local.neon_api_key_present
 
   neon_db_host_pooled = local.neon_enabled ? module.neon_project[0].database_host_pooler : var.neon_db_host_pooled
+  neon_db_host_direct = local.neon_enabled ? module.neon_project[0].database_host : replace(var.neon_db_host_pooled, "-pooler.", ".")
 
   # Buckets are owned by module.gcp_localization_foundation. Both were deleted in
   # the manual GKE teardown and get recreated by the same apply that stands up
@@ -41,9 +42,10 @@ locals {
     ENVIRONMENT          = var.environment
     GOOGLE_CLOUD_PROJECT = var.gcp_project_id
 
-    # Neon pooled endpoint -- never the direct host: ~20 services fan into one
-    # Neon compute and the pooler is what absorbs that.
-    DB_HOST    = local.neon_db_host_pooled
+    # lib/pq's separate Parse/Bind exchanges are incompatible with transaction
+    # pooling. Use the direct endpoint with bounded per-service connection pools
+    # (3 connections each) and the packed service's single-instance limit.
+    DB_HOST    = local.neon_db_host_direct
     DB_PORT    = "5432"
     DB_SSLMODE = "require"
 
